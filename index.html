@@ -48,7 +48,13 @@ nav{background:var(--acc);padding-bottom:12px}
 .prog strong{color:var(--ink);font:800 20px Archivo,sans-serif}
 .meter{height:12px;background:var(--line);border-radius:6px;overflow:hidden;margin:8px 0 4px}
 .meter span{display:block;height:100%;border-radius:6px;background:linear-gradient(90deg,var(--acc),#ff8a3d);transition:width .6s cubic-bezier(.2,.9,.3,1.2)}
-.meter.full span{background:linear-gradient(90deg,#1f9d55,#7bd88f)}
+.meter.full span{background:linear-gradient(90deg,var(--acc),#ff4f81)}
+.meterw{display:flex;align-items:center;gap:8px;margin:8px 0 4px}.meterw .meter{flex:1;margin:0}
+.heart{width:32px;height:32px;flex:none;overflow:visible}
+.heart .ho{fill:var(--line);stroke:var(--acc);stroke-width:1.4}.heart .hf{fill:#ff4f81}
+.heart.full{animation:beat 1.1s ease-in-out 3;transform-origin:center}
+.heart.full .ho{stroke:#ff4f81}
+@keyframes beat{0%,100%{transform:scale(1)}20%{transform:scale(1.28)}40%{transform:scale(.94)}60%{transform:scale(1.15)}}
 @keyframes inn{from{opacity:0;transform:translateY(-8px)}}
 @keyframes flash{0%,40%{background:var(--note)}100%{background:transparent}}
 @keyframes pop{0%{transform:scale(1)}45%{transform:scale(1.35)}100%{transform:scale(1)}}
@@ -127,6 +133,7 @@ ul{list-style:none;margin:0;padding:0;background:var(--card);border:1px solid va
 body.setup .add,body.setup nav{display:none}
 .setup-card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px;margin-top:20px}
 .setup-card h3{font:800 24px/1.1 Archivo,sans-serif;margin:0 0 8px}
+.hcode{font:800 34px/1 Archivo,sans-serif;letter-spacing:4px;text-align:center;padding:14px;border:2px dashed var(--acc);border-radius:14px;margin:6px 0;user-select:all}
 .setup-card input{width:100%;min-height:48px;border-radius:12px;border:1px solid var(--line);background:var(--bg);padding:0 12px;font-size:16px;margin:6px 0 12px}
 .setup-card label{font-size:13px;color:var(--mute)}
 .or{display:flex;align-items:center;gap:10px;color:var(--mute);font-size:13px;margin:18px 0}.or:before,.or:after{content:"";flex:1;height:1px;background:var(--line)}
@@ -234,11 +241,20 @@ function listText(L){
 }
 function status(cls,txt){const s=$('st');s.className='st '+cls;s.lastElementChild.textContent=txt}
 function getPref(k){try{return localStorage.getItem(k)}catch(e){return null}}
-function setPref(k,v){try{localStorage.setItem(k,v)}catch(e){}}
+function setPref(k,v){try{localStorage.setItem(k,v)}catch(e){}if(k==='sg.casa'||k==='sg.name')idbSet(k,v)}
+// respaldo de la casa y el nombre en IndexedDB, por si el sistema borra localStorage
+function idb(){return new Promise((ok,ko)=>{try{const r=indexedDB.open('sg',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');r.onsuccess=()=>ok(r.result);r.onerror=()=>ko(r.error)}catch(e){ko(e)}})}
+function idbSet(k,v){idb().then(d=>{const t=d.transaction('kv','readwrite');t.objectStore('kv').put(v,k)}).catch(()=>{})}
+function idbGet(k){return idb().then(d=>new Promise(ok=>{const r=d.transaction('kv').objectStore('kv').get(k);r.onsuccess=()=>ok(r.result||'');r.onerror=()=>ok('')})).catch(()=>'')}
 function deepMerge(t,s){Object.keys(s).forEach(k=>{const v=s[k];if(v&&typeof v==='object'&&!Array.isArray(v)&&t[k]&&typeof t[k]==='object'&&!Array.isArray(t[k]))deepMerge(t[k],v);else t[k]=v});return t}
 // ---- datos: Supabase (compartido por "casa") + copia local para funcionar sin señal ----
 const SB='https://clnodhylcaigjtkmwmnl.supabase.co/rest/v1/docs';
 const SBK='sb_publishable_Dy9kfg1ULet8h9yVjezaAg_xPdjRdEf';
+const SBR='https://clnodhylcaigjtkmwmnl.supabase.co/rest/v1/rpc/';
+async function rpc(fn,args){const r=await fetch(SBR+fn,{method:'POST',headers:{'apikey':SBK,'Content-Type':'application/json'},body:JSON.stringify(args)});const j=await r.json().catch(()=>null);if(!r.ok)throw new Error((j&&j.message)||'error');return j}
+let HCODE='';
+function getHouseCode(){if(!HH)return Promise.resolve('');return rpc('sg_make_code',{p_house:HH}).then(c=>{HCODE=c||'';setPref('sg.hcode',HCODE+'|'+HH);return HCODE}).catch(()=>{const c=(getPref('sg.hcode')||'').split('|');return c[1]===HH?c[0]:''})}
+const fmtCode=c=>c?c.slice(0,3)+'-'+c.slice(3):'';
 let HH=getPref('sg.casa')||'';
 S.dev=getPref('sg.dev')||(()=>{const d='d'+nid()+nid();setPref('sg.dev',d);return d})();
 const ME=()=>getPref('sg.name')||'';
@@ -247,15 +263,27 @@ let OUT=[];try{OUT=JSON.parse(getPref('sg.out')||'[]')||[]}catch(e){OUT=[]}
 function saveOut(){setPref('sg.out',JSON.stringify(OUT))}
 function cacheSave(){const o={};COLS.forEach(c=>{o[c]=S[c]});setPref('sg.cache',JSON.stringify({h:HH,data:o,since:S.since}))}
 function cacheLoad(){try{const c=JSON.parse(getPref('sg.cache')||'null');if(c&&c.h===HH){COLS.forEach(k=>{S[k]=(c.data&&c.data[k])||{}});S.since=c.since||0;return true}}catch(e){}return false}
-function queueOp(col,id,del){
-  OUT=OUT.filter(o=>!(o.col===col&&o.id===id));
-  OUT.push({col,id,del:!!del,data:del?null:JSON.parse(JSON.stringify(S[col][id]||{}))});
+// Cola de cambios pendientes. Tres tipos:
+//  put   = documento completo (crear o reemplazar)
+//  patch = sólo los campos que cambiaron; al subir se mezclan con lo que hay en el servidor,
+//          así dos teléfonos que tocan campos distintos del mismo producto no se pisan
+//  del   = borrar
+// Las entradas viejas (sin "kind") se leen como put/del.
+const clone=v=>JSON.parse(JSON.stringify(v));
+const kindOf=o=>o.kind||(o.del?'del':'put');
+function queueOp(col,id,kind,fields){
+  const prev=OUT.find(o=>o.col===col&&o.id===id);
+  let op;
+  if(kind==='del')op={col,id,kind:'del',del:true,data:null};
+  else if(kind==='patch'&&(!prev||kindOf(prev)==='patch'))op={col,id,kind:'patch',del:false,fields:prev?deepMerge(clone(prev.fields||{}),fields):fields};
+  else op={col,id,kind:'put',del:false,data:clone(S[col][id]||{})};
+  OUT=OUT.filter(o=>o!==prev);OUT.push(op);
   saveOut();cacheSave();render();flush();
 }
 const api={
-  put(col,id,data){S[col][id]=JSON.parse(JSON.stringify(data));queueOp(col,id);return Promise.resolve()},
-  patch(col,id,data){if(!S[col][id])S[col][id]={};deepMerge(S[col][id],JSON.parse(JSON.stringify(data)));queueOp(col,id);return Promise.resolve()},
-  del(col,id){delete S[col][id];queueOp(col,id,true);return Promise.resolve()}
+  put(col,id,data){S[col][id]=clone(data);queueOp(col,id,'put');return Promise.resolve()},
+  patch(col,id,data){if(!S[col][id])S[col][id]={};const f=clone(data);deepMerge(S[col][id],clone(f));queueOp(col,id,'patch',f);return Promise.resolve()},
+  del(col,id){delete S[col][id];queueOp(col,id,'del');return Promise.resolve()}
 };
 function setStatus(){
   if(!HH){status('off','Sin casa');return}
@@ -266,19 +294,38 @@ function setStatus(){
 let flushing=false;
 async function flush(){
   if(flushing||!HH||!OUT.length)return;flushing=true;
+  const fatal=r=>r.status>=400&&r.status<500&&r.status!==408&&r.status!==429;
+  const pendingFor=o=>OUT.some(x=>x!==o&&x.col===o.col&&x.id===o.id);
+  let redraw=false;
   try{
     while(OUT.length){
-      const o=OUT[0];
-      const body={household:HH,col:o.col,id:o.id,data:o.del?{}:o.data,deleted:o.del};
+      const o=OUT[0];const k=kindOf(o);
+      let data=k==='del'?{}:o.data;
+      if(k==='patch'){
+        // leer lo que hay ahora en el servidor y aplicarle sólo nuestros campos
+        const g=await fetch(SB+'?select=data,deleted&col=eq.'+encodeURIComponent(o.col)+'&id=eq.'+encodeURIComponent(o.id),{headers:hdr()});
+        if(!g.ok){if(fatal(g)){OUT=OUT.filter(x=>x!==o);saveOut();toast('No se pudo guardar un cambio');continue}throw new Error('net')}
+        const cur=(await g.json())[0];
+        if(cur&&cur.deleted){
+          // lo borraron en otro teléfono: el borrado gana, no lo resucitamos
+          OUT=OUT.filter(x=>x!==o);saveOut();
+          if(!pendingFor(o)&&S[o.col]&&S[o.col][o.id]){delete S[o.col][o.id];cacheSave();redraw=true}
+          continue;
+        }
+        data=deepMerge(cur?clone(cur.data||{}):clone(S[o.col][o.id]||{}),clone(o.fields||{}));
+      }
+      const body={household:HH,col:o.col,id:o.id,data,deleted:k==='del'};
       const r=await fetch(SB+'?on_conflict=household,col,id',{method:'POST',headers:hdr({'Prefer':'resolution=merge-duplicates,return=minimal'}),body:JSON.stringify(body)});
       if(!r.ok){
-        if(r.status>=400&&r.status<500&&r.status!==408&&r.status!==429){OUT=OUT.filter(x=>x!==o);saveOut();toast('No se pudo guardar un cambio');continue}
+        if(fatal(r)){OUT=OUT.filter(x=>x!==o);saveOut();toast('No se pudo guardar un cambio');continue}
         throw new Error('net');
       }
       OUT=OUT.filter(x=>x!==o);saveOut();S.online=true;
+      // si no hay más cambios nuestros para ese documento, mostrar la versión mezclada
+      if(k==='patch'&&!pendingFor(o)&&S[o.col]&&JSON.stringify(S[o.col][o.id])!==JSON.stringify(data)){S[o.col][o.id]=data;cacheSave();redraw=true}
     }
   }catch(e){S.online=false}
-  finally{flushing=false;setStatus()}
+  finally{flushing=false;setStatus();if(redraw)render()}
 }
 let pulling=false;
 async function pull(){
@@ -336,7 +383,7 @@ async function addItem(name,cat,opts={}){
   name=String(name).trim().slice(0,80);if(!name)return;
   const ex=itemsOf(L.id).find(i=>norm(i.name)===norm(name));
   if(ex){
-    if(ex.done){api.patch('items',ex.id,{done:false,wait:false});toast(name+' vuelve a la lista')}
+    if(ex.done){api.patch('items',ex.id,{done:false,wait:false});if(!opts.quiet)toast(name+' vuelve a la lista')}
     else{const nq=(ex.qty||1)+(opts.qty||1);api.patch('items',ex.id,{qty:nq});if(!opts.quiet)toast(name+': ahora ×'+nq)}
     return;
   }
@@ -344,7 +391,7 @@ async function addItem(name,cat,opts={}){
   const c=cat||(p?p.cat:'Otros');
   if(!p&&!cat&&!opts.quick){openNewProd(name);return}
   if(!p){api.put('custom',nid(),{name,cat:c,store:opts.store||L.store||'A',ts:Date.now()})}
-  api.put('items',itemId(L.id,p?p.name:name),{list:L.id,name:p?p.name:name,cat:c,qty:opts.qty||1,done:false,fixed:!!opts.every,every:opts.every||0,note:'',by:ME()||null,ts:Date.now()});
+  api.put('items',itemId(L.id,p?p.name:name),{list:L.id,name:p?p.name:name,cat:c,qty:opts.qty||1,done:false,fixed:!!opts.every,every:opts.every||0,note:String(opts.note||'').slice(0,80),by:ME()||null,ts:Date.now()});
   if(!p&&!opts.quiet)toast(name+' agregado al catálogo');
 }
 function openNewProd(name){
@@ -361,27 +408,33 @@ function openNewProd(name){
 
 // ---- varios productos de una vez (escrito o dictado) ----
 const NUMS={un:1,uno:1,una:1,dos:2,tres:3,cuatro:4,cinco:5,seis:6,siete:7,ocho:8,nueve:9,diez:10,doce:12,'media docena':6};
+// "500 g de carne", "1,5 l leche": el peso o volumen va a la nota, no a la cantidad
+const UNIT_RE=/^(\d+(?:[.,]\d+)?)\s*(kg|kilos?|gr|gramos?|g|ml|cl|litros?|l)\.?\s+(?:de\s+)?(.+)$/i;
 function parsePart(s){
-  let t=s.trim().replace(/[.;]+$/,'');let q=1;
-  let m=t.match(/^(\d{1,2})\s*(x\s*)?(.+)$/i);
-  if(m){q=+m[1];t=m[3]}
+  let t=s.trim().replace(/[.;]+$/,'');let q=1,note='';
+  let m=t.match(UNIT_RE);
+  if(m){note=m[1]+' '+m[2].toLowerCase();t=m[3]}
+  else if((m=t.match(/^(\d+)\s*(?:x\s+)?(\D.*)$/i))){const n=+m[1];t=m[2];if(n>99)note=String(n);else q=n}
   else{const w=norm(t).split(/\s+/);const two=w.slice(0,2).join(' ');
     if(NUMS[two]){q=NUMS[two];t=t.split(/\s+/).slice(2).join(' ')}
     else if(NUMS[w[0]]){q=NUMS[w[0]];t=t.split(/\s+/).slice(1).join(' ')}}
   t=t.replace(/^(de|docenas? de|paquetes? de|botes? de|latas? de|kilos? de|kg de|litros? de|bolsas? de)\s+/i,'').trim();
-  return {name:t,qty:Math.max(1,Math.min(99,q))};
+  return {name:t,qty:Math.max(1,Math.min(99,q||1)),note};
 }
 function match(name){
   const L=curList();const q=norm(name);if(!q)return null;
   const pool=L?catalog().filter(p=>fits(p,L.store||'A')):catalog();
   const sing=q.replace(/(es|s)$/,'');
-  return pool.find(p=>norm(p.name)===q)||pool.find(p=>norm(p.name).startsWith(q+' '))||pool.find(p=>norm(p.name).replace(/(es|s)$/,'')===sing)||pool.find(p=>norm(p.name).startsWith(sing))||null;
+  return pool.find(p=>norm(p.name)===q)||pool.find(p=>norm(p.name).startsWith(q+' '))||pool.find(p=>norm(p.name).replace(/(es|s)$/,'')===sing)
+    // por prefijo sólo con 4+ letras: "pi" no debe convertirse en "Piña"
+    ||(sing.length>=4?pool.find(p=>norm(p.name).startsWith(sing)):null)||null;
 }
 function addMany(text){
-  const parts=text.split(/,|\n|\s+y\s+|\s+e\s+/i).map(s=>s.trim()).filter(Boolean);
-  if(parts.length<=1){const pp=parsePart(text);const hit=match(pp.name);addItem(hit?hit.name:pp.name,undefined,{qty:pp.qty});return}
+  // la coma separa productos, salvo entre dígitos ("1,5 kg"). Sin lookbehind: iOS < 16.4 no lo soporta
+  const parts=text.replace(/(\d),(\d)/g,'$1\u0001$2').split(/,|\n|\s+y\s+|\s+e\s+/i).map(s=>s.replace(/\u0001/g,',').trim()).filter(Boolean);
+  if(parts.length<=1){const pp=parsePart(text);const hit=match(pp.name);addItem(hit?hit.name:pp.name,undefined,{qty:pp.qty,note:pp.note});return}
   const names=[];
-  parts.forEach(s=>{const pp=parsePart(s);if(!pp.name)return;const hit=match(pp.name);const n=hit?hit.name:pp.name.charAt(0).toUpperCase()+pp.name.slice(1);addItem(n,hit?undefined:'Otros',{qty:pp.qty,quick:true,quiet:true});names.push(n+(pp.qty>1?' ×'+pp.qty:''))});
+  parts.forEach(s=>{const pp=parsePart(s);if(!pp.name)return;const hit=match(pp.name);const n=hit?hit.name:pp.name.charAt(0).toUpperCase()+pp.name.slice(1);addItem(n,hit?undefined:'Otros',{qty:pp.qty,note:pp.note,quick:true,quiet:true});names.push(n+(pp.qty>1?' ×'+pp.qty:'')+(pp.note?' ('+pp.note+')':''))});
   toast('Agregados: '+names.join(', '));
 }
 
@@ -407,7 +460,7 @@ function render(){
   const store=L.store||'A';
   let h=`<div class="bar"><div class="seg" role="group" aria-label="Súper">${['A','M','L'].map(k=>`<button data-act="store" data-s="${k}" aria-pressed="${store===k}">${STORES[k]}</button>`).join('')}</div>
   <div class="prog"><strong>${done.length}</strong> de ${all.length} en el carro</div></div>
-  <div class="meter${all.length&&!pend.length?' full':''}"><span style="width:${pct}%"></span></div>`;
+  ${heartMeter(pct,all.length&&!pend.length)}`;
   const prevP=lastPend[L.id];lastPend[L.id]=pend.length;
   const justDone=prevP>0&&!pend.length&&all.length>0;
   if(all.length&&!pend.length)h+=`<div class="yay">¡Compra completa! Todo en el carro.</div>`;
@@ -437,6 +490,10 @@ function render(){
   every_.forEach(i=>seen.add(i.id));firstPaint=false;
   if(justDone){party();vib([30,60,30])}
   fillNames(all);
+}
+const HP='M12 21.2s-7.6-4.6-9.7-9.3C.8 8.5 3 4.4 6.7 4.4c2.1 0 3.6 1.2 4.4 2.6.8-1.4 2.3-2.6 4.4-2.6 3.7 0 5.9 4.1 4.4 7.5-2.1 4.7-9.6 9.3-9.6 9.3z';
+function heartMeter(pct,full){
+  return `<div class="meterw" role="progressbar" aria-label="Progreso de la compra" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><div class="meter${full?' full':''}"><span style="width:${pct}%"></span></div><svg class="heart${full?' full':''}" viewBox="0 0 24 24" aria-hidden="true"><defs><clipPath id="hclip"><rect x="0" y="${(24-24*pct/100).toFixed(1)}" width="24" height="24"/></clipPath></defs><path class="ho" d="${HP}"/><path class="hf" clip-path="url(#hclip)" d="${HP}"/></svg></div>`;
 }
 function row(i,store){
   const p=findProd(i.name);
@@ -475,8 +532,8 @@ function openCatalog(){
   const all=catalog().filter(p=>fits(p,store));
   const by={};all.forEach(p=>{(by[p.cat]=by[p.cat]||[]).push(p)});
   const order=[...catOrder(store),...Object.keys(by).filter(c=>!CATS.includes(c))];
-  sheet(`<h3>Catálogo · ${esc(STORES[store])}</h3><input type="text" id="cq" data-nofocus="1" placeholder="Buscar en el catálogo" aria-label="Buscar en el catálogo">
-  <div id="cl">${order.filter(c=>by[c]).map(c=>`<div class="cat" data-c="${esc(norm(c))}"><h4>${esc(c)}</h4><div class="pills">${by[c].map(p=>`<button class="pill${inList.has(norm(p.name))?' on':''}" data-act="cadd" data-n="${esc(p.name)}" data-k="${esc(norm(p.name))}">${esc(p.name)}</button>`).join('')}</div></div>`).join('')}</div>
+  sheet(`<h3>Catálogo · ${esc(STORES[store])}</h3><p class="note" style="margin:-6px 0 10px">Tocá para agregar; tocá de nuevo para quitar.</p><input type="text" id="cq" data-nofocus="1" placeholder="Buscar en el catálogo" aria-label="Buscar en el catálogo">
+  <div id="cl">${order.filter(c=>by[c]).map(c=>`<div class="cat" data-c="${esc(norm(c))}"><h4>${esc(c)}</h4><div class="pills">${by[c].map(p=>`<button class="pill${inList.has(norm(p.name))?' on':''}" aria-pressed="${inList.has(norm(p.name))}" data-act="cadd" data-n="${esc(p.name)}" data-k="${esc(norm(p.name))}">${esc(p.name)}</button>`).join('')}</div></div>`).join('')}</div>
   <div class="acts"><button class="btn pri" data-act="close">Listo</button><button class="btn" data-act="newprod">+ Producto que no está</button></div>`);
 }
 function openItem(id){
@@ -704,7 +761,7 @@ async function buildMenu(){
       try{
         const r=await aiRaw(n,menuCtl.signal);
         if(r.ings.length){f={ings:r.ings};label=n;api.put('meals',nid(),{name:n,ings:r.ings.map(i=>({name:i.name,qty:i.qty,cat:i.cat,basic:i.basic})),ts:Date.now()})}
-      }catch(e){if(e&&e.code==='cancelled'){const w2=$('menuw');if(w2)w2.innerHTML='';return}}
+      }catch(e){if(e&&e.code==='cancelled'){const w2=$('menuw');if(w2)w2.innerHTML='';const bb=document.querySelector('[data-act=mbuild]');if(bb)bb.disabled=false;return}}
       if(!f){missing.push(n);continue}
     }
     f.ings.forEach(g=>{
@@ -733,7 +790,9 @@ async function mealToList(){
     await api.put('items',itemId(L.id,g.name),{list:L.id,name:g.name,cat:g.cat,qty:num,done:false,fixed:false,note,by:ME()||null,ts:Date.now()});added++;
   }
   const doc={name:M.name,ings:M.ings.map(i=>({name:i.name,qty:i.qty,cat:i.cat,basic:i.basic})),ts:Date.now()};
-  if(M.src!=='menu'){if(M.id)api.patch('meals',M.id,doc);else api.put('meals',nid(),doc)}
+  // se guarda sólo lo que es "tuyo": comidas ya guardadas, sugerencias de IA o recetas que editaste.
+  // Una receta base sin cambios no se duplica en "Tus comidas" (ya está en Ideas).
+  if(M.src!=='menu'&&(M.id||M.src==='ia'||M.edited)){if(M.id)api.patch('meals',M.id,doc);else api.put('meals',nid(),doc)}
   closeSheet();toast(added?`${added} ingredientes ${M.src==='menu'?'del menú':'de '+M.name} en la lista`:'Ya estaba todo en la lista');
 }
 
@@ -810,8 +869,14 @@ document.addEventListener('click',async e=>{
   if(a==='edit'&&li){openItem(li.dataset.id);return}
   if(a==='sug'){addItem(b.dataset.n);$('addi').value='';showSug();$('addi').focus();return}
   if(a==='cadd'){
-    if(b.classList.contains('on')){toast('Ya está en la lista');return}
-    b.classList.add('on');addItem(b.dataset.n);return;
+    const L=curList();if(!L)return;
+    if(b.classList.contains('on')){
+      const it=itemsOf(L.id).find(i=>!i.done&&norm(i.name)===b.dataset.k);
+      b.classList.remove('on');b.setAttribute('aria-pressed','false');
+      if(it){const keep={...S.items[it.id]};api.del('items',it.id);toast('Quitado: '+it.name,()=>{api.put('items',it.id,keep);b.classList.add('on');b.setAttribute('aria-pressed','true')})}
+      return;
+    }
+    b.classList.add('on');b.setAttribute('aria-pressed','true');addItem(b.dataset.n);return;
   }
   if(a==='qm'||a==='qp'){const o=$('eq');o.textContent=Math.max(1,Math.min(99,(+o.textContent||1)+(a==='qp'?1:-1)));return}
   if(a==='saveitem'){
@@ -881,7 +946,7 @@ $('modal').addEventListener('submit',e=>{
   if(e.target.id==='mif'&&MEAL){
     const v=$('mi').value.trim();if(!v)return;
     const g=mkIng(v,'','',false);const ex=MEAL.ings.find(i=>norm(i.name)===norm(g.name));
-    if(ex)ex.on=true;else MEAL.ings.push(g);drawMeal();
+    if(ex)ex.on=true;else{MEAL.ings.push(g);MEAL.edited=true}drawMeal();
     const f=$('mi');if(f)f.focus();
   }
 });
@@ -915,21 +980,24 @@ function renderSetup(){
   document.body.classList.add('setup');
   $('chips').innerHTML='';
   $('main').innerHTML=`<div class="setup-card"><h3>Bienvenido a Super Gabi</h3>
-  <p>La lista del súper compartida de tu casa. Sin cuentas ni contraseñas: se comparte con un link.</p>
+  <p>La lista del súper compartida de tu casa. Sin cuentas ni contraseñas: entrás una vez y queda guardada en el teléfono.</p>
   <label for="nm">Tu nombre</label><input type="text" id="nm" maxlength="20" placeholder="Ej.: Franco" value="${esc(ME())}">
   <button class="btn pri" data-act="mkhouse" style="width:100%">Crear mi casa</button>
   <div class="or">o</div>
-  <label for="jc">¿Te pasaron un link de Super Gabi? Pegalo acá (o abrilo directamente)</label>
-  <input type="text" id="jc" placeholder="https://…#casa=…">
+  <label for="jc">¿Ya tienen una casa? Poné el código de 6 letras (está en Ajustes del otro teléfono) o pegá el link</label>
+  <input type="text" id="jc" placeholder="Ej.: K7M-4QP" autocapitalize="characters" autocomplete="off" spellcheck="false">
   <button class="btn" data-act="joinhouse" style="width:100%">Unirme a esa casa</button></div>`;
   status('off','Sin casa');
 }
+function waInvite(){return 'https://wa.me/?text='+encodeURIComponent('Sumate a nuestra lista del súper en Super Gabi.\n1) Abrí '+location.origin+location.pathname+'\n2) Poné tu nombre y el código: '+(HCODE?fmtCode(HCODE):'')+'\n(o tocá este link directo: '+inviteLink()+')')}
 function openSettings(){
+  if(HH)getHouseCode().then(c=>{const e=$('hcode');if(e)e.textContent=c?fmtCode(c):'Sin conexión: probá en un rato';const w=$('wainv');if(w)w.href=waInvite()});
   const k=getPref('sg.gemkey')||'';
   sheet(`<h3>Ajustes</h3>
   <label for="snm">Tu nombre (aparece en lo que agregás)</label><input type="text" id="snm" data-nofocus="1" maxlength="20" value="${esc(ME())}">
-  ${HH?`<label>Invitar a alguien a tu casa</label><p class="note" style="margin-top:0">Quien abra este link entra a tus listas. Mandalo sólo a la gente de tu casa.</p>
-  <div class="acts" style="margin-top:6px"><button class="btn pri" type="button" data-act="cplink">Copiar link</button><a class="btn" style="display:inline-flex;align-items:center;text-decoration:none" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent('Te invito a nuestra lista del súper en Super Gabi: '+inviteLink())}">Mandar por WhatsApp</a></div>`:''}
+  ${HH?`<label>Conectar otro teléfono a tu casa</label><p class="note" style="margin-top:0">En el otro teléfono abrí Super Gabi, poné tu nombre y este código. Queda conectado para siempre. Pasalo sólo a la gente de tu casa.</p>
+  <div class="hcode" id="hcode">${HCODE?fmtCode(HCODE):'…'}</div>
+  <div class="acts" style="margin-top:6px"><button class="btn pri" type="button" data-act="cplink">Copiar código</button><a class="btn" id="wainv" style="display:inline-flex;align-items:center;text-decoration:none" target="_blank" rel="noopener" href="${waInvite()}">Mandar por WhatsApp</a></div>`:''}
   <label for="sgk">IA para comidas: ya viene incluida. Clave propia de Gemini (opcional)</label><input type="text" id="sgk" data-nofocus="1" value="${esc(k)}" placeholder="Pegá tu clave gratis" autocomplete="off" spellcheck="false">
   <p class="note" style="margin-top:0">Dejalo vacío para usar la IA de la casa. Sólo si querés usar otra clave: <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>.</p>
   ${deferredInstall?'<div class="acts"><button class="btn" data-act="install">Instalar la app</button></div>':''}
@@ -942,11 +1010,17 @@ function installCard(){return deferredInstall?'<div class="inst"><span>Instalá 
 document.addEventListener('click',async e=>{
   const b=e.target.closest('[data-act]');if(!b)return;const a=b.dataset.act;
   if(a==='mkhouse'){const n=$('nm').value.trim();if(!n){$('nm').focus();toast('Poné tu nombre');return}setPref('sg.name',n.slice(0,20));enterHouse(newSecret());return}
-  if(a==='joinhouse'){const n=$('nm').value.trim();if(!n){$('nm').focus();toast('Poné tu nombre');return}const c=codeFrom($('jc').value);if(!c){toast('Ese link no es de Super Gabi');return}setPref('sg.name',n.slice(0,20));enterHouse(c);return}
-  if(a==='cplink'){try{await navigator.clipboard.writeText(inviteLink());toast('Link copiado')}catch(err){toast('No se pudo copiar')}return}
+  if(a==='joinhouse'){const n=$('nm').value.trim();if(!n){$('nm').focus();toast('Poné tu nombre');return}const raw=$('jc').value;let c=codeFrom(raw);
+    if(!c){const sc=raw.toUpperCase().replace(/[^A-Z0-9]/g,'');if(sc.length!==6){toast('Poné el código de 6 letras o el link');$('jc').focus();return}
+      b.disabled=true;b.textContent='Buscando…';
+      try{c=await rpc('sg_join_code',{p_code:sc})}catch(err){c=null;toast(/throttled/.test(err.message)?'Demasiados intentos. Esperá unos minutos.':'Sin conexión. Probá de nuevo.');b.disabled=false;b.textContent='Unirme a esa casa';return}
+      b.disabled=false;b.textContent='Unirme a esa casa';
+      if(!c){toast('Ese código no existe o venció. Pedí uno nuevo en Ajustes del otro teléfono.');return}}
+    setPref('sg.name',n.slice(0,20));enterHouse(c);toast('¡Listo! Ya están conectados');return}
+  if(a==='cplink'){const c=HCODE||await getHouseCode();try{await navigator.clipboard.writeText(c?fmtCode(c):inviteLink());toast(c?'Código copiado':'Link copiado')}catch(err){toast('No se pudo copiar')}return}
   if(a==='savesettings'){const n=$('snm').value.trim();if(n)setPref('sg.name',n.slice(0,20));setPref('sg.gemkey',$('sgk').value.trim());closeSheet();toast('Guardado');render();return}
   if(a==='leave'){
-    if(!b.dataset.sure){b.dataset.sure='1';b.textContent='Tocá otra vez: necesitás el link para volver';return}
+    if(!b.dataset.sure){b.dataset.sure='1';b.textContent='Tocá otra vez: para volver vas a necesitar el código';return}
     closeSheet();HH='';setPref('sg.casa','');setPref('sg.cache','');OUT=[];saveOut();COLS.forEach(c=>{S[c]={}});S.mode='setup';renderSetup();return;
   }
   if(a==='install'){if(!deferredInstall)return;deferredInstall.prompt();try{await deferredInstall.userChoice}catch(err){}deferredInstall=null;closeSheet();render();return}
@@ -964,7 +1038,10 @@ function setupMic(){
     try{rec.start();b.classList.add('on');b.textContent='Parar'}catch(err){rec=null}
   });
 }
-function init(){
+async function init(){
+  try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist()}catch(e){}
+  if(!HH){const h=await idbGet('sg.casa');if(h){HH=h;try{localStorage.setItem('sg.casa',h)}catch(e){}const n=await idbGet('sg.name');if(n&&!ME())try{localStorage.setItem('sg.name',n)}catch(e){}}}
+  else{idbSet('sg.casa',HH);if(ME())idbSet('sg.name',ME())}
   const fromHash=codeFrom(location.hash);
   if(fromHash){
     try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}

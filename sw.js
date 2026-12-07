@@ -10,8 +10,23 @@ self.addEventListener('fetch',e=>{
   const fonts=/fonts\.(googleapis|gstatic)\.com$/.test(u.hostname);
   if(!own&&!fonts)return; // Supabase y Gemini siempre por red
   if(own&&(r.mode==='navigate'||u.pathname.endsWith('/')||u.pathname.endsWith('index.html'))){
-    // red primero para recibir actualizaciones; si no hay señal, la copia guardada
-    e.respondWith(fetch(r).then(res=>{const c=res.clone();caches.open(V).then(ca=>ca.put('./index.html',c));return res}).catch(()=>caches.match('./index.html')));
+    // red primero para recibir actualizaciones; si no hay señal, la copia guardada.
+    // Con señal débil (típico dentro del súper) no se espera más de 3 s: se abre la copia
+    // y la versión nueva se guarda igual cuando termina de llegar.
+    const cached=caches.match('./index.html');
+    const net=fetch(r).then(res=>{
+      if(res.ok){const c=res.clone();e.waitUntil(caches.open(V).then(ca=>ca.put('./index.html',c)))} // nunca guardar un 404/500
+      return res;
+    });
+    e.waitUntil(net.catch(()=>{}));
+    e.respondWith((async()=>{
+      try{
+        const res=await Promise.race([net,new Promise(ok=>setTimeout(ok,3000)).then(()=>cached)]);
+        if(!res)return await net;                       // venció el tiempo pero no hay copia: seguir esperando la red
+        if(!res.ok)return (await cached)||res;          // el servidor respondió con error: mejor la copia
+        return res;
+      }catch(err){return (await cached)||Response.error()}
+    })());
     return;
   }
   e.respondWith(caches.match(r).then(hit=>{
