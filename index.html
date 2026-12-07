@@ -67,6 +67,11 @@ nav{background:var(--acc);padding-bottom:12px}
 .it.out{animation:out .22s ease-in forwards}.it.back{animation:back .22s ease-in forwards}
 .done .ck span{animation:pop .3s ease-out}
 .scrim{animation:fade .2s}.sheet{animation:up .25s cubic-bezier(.2,.9,.3,1)}
+.love{position:fixed;z-index:31;pointer-events:none;display:flex;align-items:center;gap:5px;font:800 15px Archivo,sans-serif;color:#e8442f;white-space:nowrap;background:var(--card);border:1px solid var(--line);padding:4px 11px 4px 8px;border-radius:999px;box-shadow:0 4px 14px rgba(0,0,0,.18);transform:translate(-50%,-50%);animation:love 1.2s ease-out forwards}
+.love svg{width:18px;height:18px;fill:#e8442f}
+@keyframes love{0%{opacity:0;transform:translate(-50%,-50%) scale(.5)}18%{opacity:1;transform:translate(-50%,-80%) scale(1.15)}35%{transform:translate(-50%,-90%) scale(1)}100%{opacity:0;transform:translate(-50%,-260%) scale(1)}}
+@media (prefers-reduced-motion:reduce){.love{animation:lovefade 1.2s ease-out forwards}@keyframes lovefade{0%,60%{opacity:1}100%{opacity:0}}}
+.pts{font-size:13px;color:var(--mute);margin-top:6px}.pts b{color:var(--ink);font:800 15px Archivo,sans-serif}
 .party{position:fixed;inset:0;pointer-events:none;z-index:30;overflow:hidden}
 .party i{position:absolute;top:0;width:9px;height:14px;border-radius:2px;animation:fall 1.8s ease-in forwards}
 .yay{background:var(--note);border:1px solid var(--noteb);border-radius:14px;padding:14px 16px;margin-top:16px;font:800 20px Archivo,sans-serif;animation:inn .3s ease-out}
@@ -230,6 +235,23 @@ function party(){
   const cols=['#e8442f','#ffd75e','#1f9d55','#3d6bff','#ff8a3d'];
   for(let k=0;k<36;k++){const i=document.createElement('i');i.style.left=Math.random()*100+'%';i.style.background=cols[k%cols.length];i.style.animationDelay=(Math.random()*.5)+'s';p.appendChild(i)}
   document.body.appendChild(p);setTimeout(()=>p.remove(),2600);
+}
+// mini corazón con "te amo" al marcar un producto
+function love(x,y){
+  const d=document.createElement('div');d.className='love';d.setAttribute('aria-hidden','true');
+  d.innerHTML='<svg viewBox="0 0 24 24"><path d="M12 21s-7.5-4.6-9.6-9.2C.9 8.4 3 4.5 6.7 4.5c2.1 0 3.9 1.2 5.3 3 1.4-1.8 3.2-3 5.3-3 3.7 0 5.8 3.9 4.3 7.3C19.5 16.4 12 21 12 21z"/></svg><span>te amo</span>';
+  d.style.left=Math.max(50,Math.min(innerWidth-50,x))+'px';d.style.top=Math.max(30,y)+'px';
+  document.body.appendChild(d);setTimeout(()=>d.remove(),1300);
+}
+// puntos de la casa: 10 por cada compra completa (una vez por lista y por semana)
+const PTS=10;
+const ptsTotal=()=>Object.keys(((S.config.puntos||{}).g)||{}).length*PTS;
+function award(L){
+  if(!L)return false;
+  const k=L.id+'_w'+(L.week||0);
+  if((((S.config.puntos||{}).g)||{})[k])return false;
+  api.patch('config','puntos',{g:{[k]:{ts:Date.now(),by:ME()||''}}});
+  return true;
 }
 const seen=new Set();let firstPaint=true;const lastPend={};
 function listText(L){
@@ -459,7 +481,7 @@ function render(){
   const pct=all.length?Math.round(done.length/all.length*100):0;
   const store=L.store||'A';
   let h=`<div class="bar"><div class="seg" role="group" aria-label="Súper">${['A','M','L'].map(k=>`<button data-act="store" data-s="${k}" aria-pressed="${store===k}">${STORES[k]}</button>`).join('')}</div>
-  <div class="prog"><strong>${done.length}</strong> de ${all.length} en el carro</div></div>
+  <div class="prog"><strong>${done.length}</strong> de ${all.length} en el carro<div class="pts">⭐ <b>${ptsTotal()}</b> puntos</div></div></div>
   ${heartMeter(pct,all.length&&!pend.length)}`;
   const prevP=lastPend[L.id];lastPend[L.id]=pend.length;
   const justDone=prevP>0&&!pend.length&&all.length>0;
@@ -591,7 +613,13 @@ function alertsHtml(){
 function openFinish(){
   const L=curList();if(!L)return;
   const pend=itemsOf(L.id).filter(i=>!i.done);
-  if(!pend.length){party();toast('¡Compraste todo!');return}
+  if(!pend.length){
+    const all=itemsOf(L.id).filter(i=>!(i.done&&i.wait));
+    party();
+    if(all.length&&award(L)){render();toast('¡Compraste todo! +'+PTS+' puntos · ya tienen '+ptsTotal())}
+    else toast(all.length?'¡Compraste todo! Los puntos de esta compra ya se sumaron':'¡Compraste todo!');
+    return;
+  }
   const names=pend.map(i=>i.name+((i.qty||1)>1?' ×'+i.qty:''));
   const txt='Super Gabi · '+L.name+'\nNo encontré esto, ¿lo podés comprar vos?\n'+names.map(n=>'• '+n).join('\n');
   sheet(`<h3>Quedaron ${pend.length} sin comprar</h3><ul>${names.map(n=>`<li class="it" style="padding:0 14px">${esc(n)}</li>`).join('')}</ul>
@@ -814,6 +842,7 @@ document.addEventListener('click',async e=>{
     if(!REDUCE)li.classList.add(prev?'back':'out');
     const LL=S.lists[i.list]||{};
     setTimeout(()=>api.patch('items',id,prev?{done:false,wait:false}:{done:true,wait:false,bw:LL.week||0}),REDUCE?0:200);
+    if(!prev){const r=b.getBoundingClientRect();love(r.left+r.width/2,r.top+r.height/2)}
     if(!prev)toast('En el carro: '+i.name,()=>api.patch('items',id,{done:false}));
     return;
   }
